@@ -43,6 +43,19 @@ impl Totals {
         self.cats[cat] += len;
     }
 
+    /// Applies the difference between `old` and `new` to these totals.
+    ///
+    /// Used when one sub-tree is rescanned: its ancestors keep their previous totals,
+    /// which would then disagree with the refreshed child, so the delta is added in.
+    pub fn adjust_by(&mut self, old: &Totals, new: &Totals) {
+        let delta = |o: u64, n: u64| n as i64 - o as i64;
+        self.size = self.size.saturating_add_signed(delta(old.size, new.size));
+        self.files = self.files.saturating_add_signed(delta(old.files, new.files));
+        for (total, (o, n)) in self.cats.iter_mut().zip(old.cats.iter().zip(new.cats.iter())) {
+            *total = total.saturating_add_signed(delta(*o, *n));
+        }
+    }
+
     /// Categories with a non-zero size, largest first.
     pub fn category_breakdown(&self) -> Vec<(usize, u64)> {
         let mut v: Vec<(usize, u64)> = self
@@ -441,6 +454,49 @@ pub fn pct_precise(frac: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adjust_by_applies_the_difference() {
+        let old = Totals {
+            size: 100,
+            files: 2,
+            cats: [10, 90, 0, 0, 0, 0, 0, 0],
+        };
+        let new = Totals {
+            size: 400,
+            files: 5,
+            cats: [10, 150, 240, 0, 0, 0, 0, 0],
+        };
+        let mut ancestor = Totals {
+            size: 1_000,
+            files: 9,
+            cats: [100, 400, 500, 0, 0, 0, 0, 0],
+        };
+        ancestor.adjust_by(&old, &new);
+        assert_eq!(ancestor.size, 1_300);
+        assert_eq!(ancestor.files, 12);
+        assert_eq!(ancestor.cats[1], 460);
+        assert_eq!(ancestor.cats[2], 740);
+    }
+
+    #[test]
+    fn adjust_by_never_goes_below_zero() {
+        let old = Totals {
+            size: 500,
+            files: 3,
+            cats: [500, 0, 0, 0, 0, 0, 0, 0],
+        };
+        let new = Totals::default();
+        let mut ancestor = Totals {
+            size: 100,
+            files: 1,
+            cats: [100, 0, 0, 0, 0, 0, 0, 0],
+        };
+        ancestor.adjust_by(&old, &new);
+        assert_eq!(ancestor.size, 0);
+        assert_eq!(ancestor.files, 0);
+        assert_eq!(ancestor.cats[0], 0);
+    }
 
     #[test]
     fn sizes_are_human_readable() {

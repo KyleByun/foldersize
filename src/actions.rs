@@ -50,6 +50,36 @@ pub fn open_in_editor(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Opens `path` with the application the OS associates with it, the way a double-click
+/// in Explorer / Finder does.
+pub fn open_with_default(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        // `explorer.exe <file>` runs the shell's default verb for it.
+        quiet_command("explorer.exe")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Could not open the file: {e}"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        quiet_command("open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Could not open the file: {e}"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        quiet_command("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Could not open the file: {e}"))
+    }
+}
+
 /// Shows the file properties dialog that the OS file manager uses.
 ///
 /// Windows uses the Explorer property sheet, macOS the Finder info window. Linux has no

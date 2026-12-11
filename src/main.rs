@@ -5,6 +5,7 @@ mod app;
 mod drives;
 mod index;
 mod scan;
+mod settings;
 mod theme;
 mod ui;
 
@@ -22,24 +23,39 @@ fn default_root() -> Option<PathBuf> {
 }
 
 fn main() -> eframe::Result<()> {
+    let settings = settings::Settings::load();
     let root = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
         .filter(|p| p.is_dir())
+        .or_else(|| settings.start_folder())
         .or_else(default_root)
         .unwrap_or_else(|| PathBuf::from("."));
 
+    // The app id matches `foldersize.desktop`, so GNOME/KDE tie the window to its
+    // launcher (dock pinning, taskbar grouping) instead of showing an unnamed window.
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1240.0, 800.0])
+        .with_min_inner_size([settings::WINDOW_MIN_W, settings::WINDOW_MIN_H])
+        .with_app_id("foldersize")
+        .with_title("FolderSize");
+    if let Some(window) = settings.window_state() {
+        viewport = viewport
+            .with_inner_size([window.width, window.height])
+            .with_position([window.x, window.y]);
+        if window.maximized {
+            viewport = viewport.with_maximized(true);
+        }
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1240.0, 800.0])
-            .with_min_inner_size([880.0, 560.0])
-            .with_title("FolderSize"),
+        viewport,
         ..Default::default()
     };
 
     eframe::run_native(
         "FolderSize",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, root)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, root, settings)))),
     )
 }

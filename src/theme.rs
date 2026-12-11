@@ -2,11 +2,12 @@
 //! folder names render instead of showing empty boxes).
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use egui::{Color32, FontFamily, FontId, Stroke, TextStyle, Visuals};
 
 use crate::scan::CAT_COUNT;
+use crate::settings::{self, Settings};
 
 pub struct Palette {
     pub bg: Color32,
@@ -158,9 +159,9 @@ pub fn apply(ctx: &egui::Context, light_theme: bool) {
     ctx.set_style(style);
 }
 
-/// Registers a system font that contains CJK glyphs, if one can be found.
-/// Override with the `FOLDERSIZE_FONT` environment variable.
-pub fn install_fonts(ctx: &egui::Context) {
+/// Registers the built-in font plus the user's chosen system fonts, one
+/// [`FontFamily::Name`] per UI region, and reports which choices actually loaded.
+pub fn install_fonts(ctx: &egui::Context, settings: &Settings) -> FontInstall {
     let mut fonts = egui::FontDefinitions::default();
     if let Some((name, bytes)) = load_cjk_font() {
         fonts
@@ -170,7 +171,170 @@ pub fn install_fonts(ctx: &egui::Context) {
             fonts.families.entry(family).or_default().push(name.clone());
         }
     }
+    let fallback = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut install = FontInstall::default();
+    // The same family can be picked for several regions; load and register it once.
+    let mut loaded: Vec<(String, String)> = Vec::new();
+    for (region, pref) in settings.regions() {
+        let Some(family) = pref.family.as_deref() else {
+            continue;
+        };
+        let key = match loaded.iter().find(|(name, _)| name == family) {
+            Some((_, key)) => key.clone(),
+            None => {
+                let Some((bytes, index)) = load_face(family) else {
+                    continue;
+                };
+                let key = format!("user-font-{}", loaded.len());
+                let mut data = egui::FontData::from_owned(bytes);
+                data.index = index;
+                fonts.font_data.insert(key.clone(), Arc::new(data));
+                loaded.push((family.to_owned(), key.clone()));
+                key
+            }
+        };
+        let mut order = vec![key];
+        order.extend(fallback.iter().cloned());
+        fonts
+            .families
+            .insert(FontFamily::Name(region.into()), order);
+        install.set(region, true);
+    }
     ctx.set_fonts(fonts);
+    install
+}
+
+/// Font families for each region, honouring the loaded state from [`install_fonts`].
+pub fn fonts(settings: &Settings, install: &FontInstall) -> Fonts {
+    let mut fonts = Fonts {
+        tree: RegionFont::new(FontFamily::Proportional, settings.tree_font.size),
+        chart: RegionFont::new(FontFamily::Proportional, settings.chart_font.size),
+        list: RegionFont::new(FontFamily::Proportional, settings.list_font.size),
+    };
+    for (region, pref) in settings.regions() {
+        if pref.family.is_some() && install.ok(region) {
+            let font = RegionFont::new(FontFamily::Name(region.into()), pref.size);
+            match region {
+                "tree" => fonts.tree = font,
+                "chart" => fonts.chart = font,
+                _ => fonts.list = font,
+            }
+        }
+    }
+    fonts
+}
+
+/// Names of the installed system font families, sorted, for the settings picker.
+pub fn system_families() -> &'static [String] {
+    static FAMILIES: OnceLock<Vec<String>> = OnceLock::new();
+    FAMILIES.get_or_init(|| {
+        let mut names: Vec<String> = database()
+            .faces()
+            .filter(|face| matches!(face.style, fontdb::Style::Normal))
+            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+        names
+    })
+}
+
+fn database() -> &'static fontdb::Database {
+    static DB: OnceLock<fontdb::Database> = OnceLock::new();
+    DB.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        db
+    })
+}
+
+fn load_face(family: &str) -> Option<(Vec<u8>, u32)> {
+    let db = database();
+    let query = fontdb::Query {
+        families: &[fontdb::Family::Name(family)],
+        weight: fontdb::Weight::NORMAL,
+        stretch: fontdb::Stretch::Normal,
+        style: fontdb::Style::Normal,
+    };
+    let id = db.query(&query)?;
+    db.with_face_data(id, |data, index| (data.to_vec(), index))
+}
+
+/// A UI region with its own font family and body size.
+pub struct RegionFont {
+    pub family: FontFamily,
+    pub size: f32,
+}
+
+impl RegionFont {
+    fn new(family: FontFamily, size: f32) -> Self {
+        Self {
+            family,
+            size: settings::clamp_size(size),
+        }
+    }
+
+    /// Size of a font that the app used to draw at `base` px with 14 px body text.
+    pub fn at(&self, base: f32) -> FontId {
+        FontId::new(base * self.size / settings::FONT_DEFAULT, self.family.clone())
+    }
+
+    /// Height of a list row for this font, matching the original 24 px rows.
+    pub fn row_height(&self) -> f32 {
+        (self.size * 1.72).round().clamp(20.0, 48.0)
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.size / settings::FONT_DEFAULT
+    }
+}
+
+pub struct Fonts {
+    pub tree: RegionFont,
+    pub chart: RegionFont,
+    pub list: RegionFont,
+}
+
+impl Fonts {
+    /// Region font by settings key: `"tree"`, `"chart"` or `"list"`.
+    pub fn get(&self, region: &str) -> &RegionFont {
+        match region {
+            "tree" => &self.tree,
+            "chart" => &self.chart,
+            _ => &self.list,
+        }
+    }
+}
+
+/// Which region families were actually registered with the context.
+#[derive(Default)]
+pub struct FontInstall {
+    tree: bool,
+    chart: bool,
+    list: bool,
+}
+
+impl FontInstall {
+    fn set(&mut self, region: &str, value: bool) {
+        match region {
+            "tree" => self.tree = value,
+            "chart" => self.chart = value,
+            _ => self.list = value,
+        }
+    }
+
+    fn ok(&self, region: &str) -> bool {
+        match region {
+            "tree" => self.tree,
+            "chart" => self.chart,
+            _ => self.list,
+        }
+    }
 }
 
 fn load_cjk_font() -> Option<(String, Vec<u8>)> {

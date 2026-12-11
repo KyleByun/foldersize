@@ -251,6 +251,18 @@ pub fn save(dir: &Path, entries: &[Entry]) -> io::Result<()> {
     fs::rename(&tmp, &path)
 }
 
+/// Removes the cached listing of one directory, so the next visit walks the disk again.
+pub fn remove(dir: &Path) -> io::Result<()> {
+    let Some(path) = index_path(dir) else {
+        return Ok(());
+    };
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Removes every cached listing. Returns the number of files deleted.
 pub fn clear() -> io::Result<usize> {
     let Some(root) = cache_root() else {

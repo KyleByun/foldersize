@@ -12,7 +12,10 @@ categories = ["gui", "filesystem"]
 [dependencies]
 eframe = "0.31"
 egui = "0.31"
+fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs"] }
 rfd = "0.15"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 sysinfo = "0.33"
 trash = "5"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

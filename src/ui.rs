@@ -4,7 +4,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 
-use crate::theme::Palette;
+use crate::theme::{Palette, RegionFont};
 
 /// Truncates `text` with an ellipsis so it fits into `max_width`.
 pub fn elide(painter: &Painter, text: &str, font: &FontId, max_width: f32) -> String {
@@ -157,6 +157,30 @@ pub fn line_w(width: f32, color: Color32) -> Stroke {
     Stroke::new(width, color)
 }
 
+/// A cogwheel icon: eight teeth around a disc with a hole in the middle. Painted
+/// rather than drawn from a font so it renders identically everywhere.
+pub fn gear(painter: &Painter, rect: Rect, color: Color32, hole: Color32) {
+    let center = rect.center();
+    let radius = rect.width().min(rect.height()) * 0.5;
+    let body = radius * 0.70;
+    let teeth = 8;
+    for index in 0..teeth {
+        let angle = index as f32 / teeth as f32 * std::f32::consts::TAU;
+        let (sin, cos) = angle.sin_cos();
+        let dir = Vec2::new(cos, sin);
+        let side = Vec2::new(-sin, cos);
+        let points = vec![
+            center + dir * (body * 0.86) + side * (radius * 0.22),
+            center + dir * radius + side * (radius * 0.12),
+            center + dir * radius - side * (radius * 0.12),
+            center + dir * (body * 0.86) - side * (radius * 0.22),
+        ];
+        painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+    }
+    painter.circle_filled(center, body, color);
+    painter.circle_filled(center, radius * 0.30, hole);
+}
+
 /// Readable text colour for a filled area: dark ink on light/pastel fills, white on
 /// genuinely dark ones. Uses relative luminance, so the light category colours used by
 /// the chart all get dark labels.
@@ -215,6 +239,7 @@ pub fn donut(
     pal: &Palette,
     center_title: &str,
     center_sub: &str,
+    font: &RegionFont,
 ) -> Option<usize> {
     let painter = ui.painter();
     let center = rect.center();
@@ -242,7 +267,7 @@ pub fn donut(
             center,
             Align2::CENTER_CENTER,
             "no data",
-            FontId::proportional(12.0),
+            font.at(12.0),
             pal.text_weak,
         );
         return None;
@@ -302,7 +327,7 @@ pub fn donut(
             pos,
             Align2::CENTER_CENTER,
             text,
-            FontId::proportional(11.0),
+            font.at(11.0),
             color,
         );
     }
@@ -322,18 +347,38 @@ pub fn donut(
         }
         None => (center_title.to_owned(), center_sub.to_owned()),
     };
+    let mut title_font = font.at(17.0);
+    let mut sub_font = font.at(11.0);
+    // The centre text sits inside a fixed-size hole: shrink it when the chosen font is
+    // too large to fit rather than letting it run over the ring.
+    let avail_w = 2.0 * r_in - 18.0;
+    let widest = painter
+        .layout_no_wrap(title_text.clone(), title_font.clone(), pal.text)
+        .size()
+        .x
+        .max(
+            painter
+                .layout_no_wrap(sub_text.clone(), sub_font.clone(), pal.text)
+                .size()
+                .x,
+        );
+    if widest > avail_w && widest > 0.0 {
+        let f = (avail_w / widest).clamp(0.5, 1.0);
+        title_font.size *= f;
+        sub_font.size *= f;
+    }
     painter.text(
-        center + Vec2::new(0.0, -8.0),
+        center + Vec2::new(0.0, -title_font.size * 0.47),
         Align2::CENTER_CENTER,
         title_text,
-        FontId::proportional(17.0),
+        title_font,
         pal.text,
     );
     painter.text(
-        center + Vec2::new(0.0, 10.0),
+        center + Vec2::new(0.0, sub_font.size * 0.91),
         Align2::CENTER_CENTER,
         sub_text,
-        FontId::proportional(11.0),
+        sub_font,
         pal.text_weak,
     );
 
