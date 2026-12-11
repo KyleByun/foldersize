@@ -1,0 +1,23 @@
+[package]
+name = "foldersize"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Cross-platform folder size analyzer: folder tree with size bars, category chart and file list, built with Rust + egui."
+license = "MIT"
+readme = "README.md"
+keywords = ["disk-usage", "folder-size", "disk-space", "gui", "egui"]
+categories = ["gui", "filesystem"]
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+rfd = "0.15"
+sysinfo = "0.33"
+trash = "5"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
