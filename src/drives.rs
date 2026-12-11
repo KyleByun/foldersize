@@ -2,12 +2,14 @@
 //! Uses `sysinfo`, which implements this per platform (Windows volumes, macOS mounts,
 //! Linux mount points).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct Drive {
     /// Short name shown in the UI ("C:", "/", "/home").
     pub label: String,
+    /// Mount point the UI opens when the row is clicked.
+    pub mount: PathBuf,
     pub total: u64,
     pub free: u64,
 }
@@ -88,6 +90,7 @@ pub fn list() -> Vec<Drive> {
         let volume_name = disk.name().to_str();
         drives.push(Drive {
             label: label_for(mount, volume_name),
+            mount: mount.to_path_buf(),
             total,
             free: disk.available_space(),
         });

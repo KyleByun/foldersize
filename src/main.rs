@@ -11,6 +11,9 @@ mod ui;
 
 use std::path::PathBuf;
 
+/// Window icon, and the Dock tile on macOS. `assets/make-icon.py` writes it.
+const ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
+
 fn default_root() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -39,6 +42,11 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([settings::WINDOW_MIN_W, settings::WINDOW_MIN_H])
         .with_app_id("foldersize")
         .with_title("FolderSize");
+    // Window icon on Windows/Linux; macOS takes it as the Dock tile too, because
+    // eframe applies it to NSApp (winit's own window icon is a no-op there).
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(ICON_PNG) {
+        viewport = viewport.with_icon(icon);
+    }
     if let Some(window) = settings.window_state() {
         viewport = viewport
             .with_inner_size([window.width, window.height])

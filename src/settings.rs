@@ -101,13 +101,59 @@ pub fn clamp_size(size: f32) -> f32 {
     }
 }
 
-/// `config.json` beside the running executable.
+/// `config.json` beside the running executable, because a copied build then carries its
+/// settings with it. The one exception is a macOS `.app`, whose bundle is not a place to
+/// write user data: there the file lives in Application Support instead.
 fn config_path() -> Option<PathBuf> {
     if let Some(custom) = std::env::var_os("FOLDERSIZE_CONFIG") {
         return Some(PathBuf::from(custom));
     }
     let exe = std::env::current_exe().ok()?;
+    if is_inside_app_bundle(&exe) {
+        return macos_app_support_config();
+    }
     Some(exe.parent()?.join("config.json"))
+}
+
+/// `…/FolderSize.app/Contents/MacOS/foldersize` is a bundled run; a plain binary is not.
+#[cfg(target_os = "macos")]
+fn is_inside_app_bundle(exe: &Path) -> bool {
+    let Some(mac_os) = exe.parent() else {
+        return false;
+    };
+    let Some(contents) = mac_os.parent() else {
+        return false;
+    };
+    let Some(bundle) = contents.parent() else {
+        return false;
+    };
+    mac_os.file_name().is_some_and(|name| name == "MacOS")
+        && contents.file_name().is_some_and(|name| name == "Contents")
+        && bundle
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_inside_app_bundle(_exe: &Path) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn macos_app_support_config() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(
+        PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("FolderSize")
+            .join("config.json"),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn macos_app_support_config() -> Option<PathBuf> {
+    None
 }
 
 pub fn location() -> Option<PathBuf> {
@@ -369,5 +415,26 @@ mod tests {
         let text = fs::read_to_string(&path).expect("read config");
         assert_eq!(Settings::from_json(&text), settings);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_real_bundle_counts_as_bundled() {
+        assert!(is_inside_app_bundle(Path::new(
+            "/Applications/FolderSize.app/Contents/MacOS/foldersize"
+        )));
+        assert!(is_inside_app_bundle(Path::new(
+            "./dist/FolderSize.app/Contents/MacOS/foldersize"
+        )));
+        assert!(!is_inside_app_bundle(Path::new(
+            "/Users/kyle/my/rust/foldersize/target/release/foldersize"
+        )));
+        assert!(!is_inside_app_bundle(Path::new(
+            "/tmp/FolderSize.app/Contents/MacOS/helpers/foldersize"
+        )));
+        assert!(!is_inside_app_bundle(Path::new(
+            "/tmp/FolderSize.app/Contents/foldersize"
+        )));
+        assert!(!is_inside_app_bundle(Path::new("foldersize")));
     }
 }

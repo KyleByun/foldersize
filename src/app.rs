@@ -1566,14 +1566,36 @@ impl App {
             return;
         }
         for drive in self.drives.clone() {
-            self.drive_row(ui, pal, &drive);
+            if let Some(mount) = self.drive_row(ui, pal, &drive) {
+                self.open_drive(mount, ui.input(|i| i.time));
+            }
         }
     }
 
-    fn drive_row(&self, ui: &mut Ui, pal: &Palette, drive: &Drive) {
-        let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), DRIVE_ROW_H), Sense::hover());
+    /// Makes the clicked drive's mount point the top folder.
+    fn open_drive(&mut self, mount: PathBuf, now: f64) {
+        if mount == self.root {
+            return;
+        }
+        if mount.is_dir() {
+            self.open_root(mount, false);
+        } else {
+            self.toast = Some((
+                format!("Drive {} is no longer available", mount.display()),
+                now,
+            ));
+        }
+    }
+
+    /// One drive row; returns the mount point when the row was clicked.
+    fn drive_row(&self, ui: &mut Ui, pal: &Palette, drive: &Drive) -> Option<PathBuf> {
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), DRIVE_ROW_H), Sense::click());
         let painter = ui.painter();
+        if response.hovered() {
+            painter.rect_filled(rect, 0.0, pal.hover);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         let pad = 12.0;
         let top = rect.top() + 9.0;
         painter.text(
@@ -1605,6 +1627,11 @@ impl App {
             pal.drive_used
         };
         draw::bar(painter, bar_rect, used, color, pal.drive_free);
+        response.clone().on_hover_text(format!(
+            "Open {} as the top folder",
+            drive.mount.display()
+        ));
+        response.clicked().then(|| drive.mount.clone())
     }
 
     // ----------------------------------------------------------- right panel

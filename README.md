@@ -61,6 +61,7 @@ file-type chart and an explorer-style file list — on Windows, macOS and Linux.
 
 **Drives (bottom left)**
 - Used / total space of every mounted drive or volume with a usage bar.
+- Click a drive to make its mount point the top folder.
 - Click the arrow in the *Drives* header (or the header itself) to show or hide the panel.
 
 **Other**
@@ -91,6 +92,32 @@ cargo build --release
 # Windows: target\release\foldersize.exe
 # macOS / Linux: target/release/foldersize
 ```
+
+### macOS app bundle
+
+Double-clicking a bare Mach-O executable opens Terminal instead of the app: only a
+`.app` bundle carries the `Info.plist` Finder needs. `make-app.sh` builds the release
+binary and wraps it in `dist/FolderSize.app`:
+
+```bash
+./make-app.sh                 # build + bundle
+./make-app.sh --no-build      # re-bundle an existing target/release/foldersize
+open dist/FolderSize.app
+```
+
+Drag `dist/FolderSize.app` to `/Applications` to install it. The bundle is ad-hoc signed,
+so a copy downloaded on another Mac needs *System Settings → Privacy & Security → Open
+Anyway* the first time. A bundled run keeps `config.json` in
+`~/Library/Application Support/FolderSize/`; the plain binary keeps it next to itself.
+
+The icon comes from `assets/FolderSize.icns` inside the bundle. A bare binary has no icon
+resource, so the Dock would show the generic executable icon there; the app passes
+`assets/icon-256.png` to `eframe` as the window icon, which eframe applies to `NSApp` at
+start-up, so `cargo run` looks the same as the bundle. `make-app.sh` re-registers the bundle
+with LaunchServices, so a rebuild does not leave the Dock on the previous record.
+
+If a Dock tile still shows an old icon, quit the app, remove the tile, and drag
+`dist/FolderSize.app` in again (or run `killall Dock`, which restarts the Dock).
 
 Without an argument the app starts in your home folder; you can change the folder at any time
 with **Choose folder…** in the toolbar.
@@ -124,6 +151,7 @@ with **Choose folder…** in the toolbar.
 | `src/ui.rs` | Painter helpers: size bars, icons, chevrons, elided text, donut chart. |
 | `src/drives.rs` | Mounted volumes and free space (via `sysinfo`). |
 | `src/theme.rs` | Colour palettes, egui style and system CJK font loading. |
+| `assets/make-icon.py` | Draws the app icon and packs `assets/FolderSize.icns` for the macOS bundle. |
 
 Scanning happens on background threads and talks to the UI over an `mpsc` channel, so the
 window stays responsive on huge trees. A listing is delivered in two phases: structure first

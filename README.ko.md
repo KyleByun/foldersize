@@ -61,6 +61,7 @@ English documentation: **[README.md](README.md)**
 
 **왼쪽 아래: 드라이브**
 - 마운트된 드라이브/볼륨별 사용량과 전체 용량을 막대로 보여줍니다.
+- 드라이브를 클릭하면 그 마운트 지점이 맨 위 폴더가 됩니다.
 - *Drives* 머리글의 화살표(또는 머리글)를 클릭하면 이 영역을 접거나 펼 수 있습니다.
 
 **그 밖에**
@@ -91,6 +92,33 @@ cargo build --release
 # Windows: target\release\foldersize.exe
 # macOS / Linux: target/release/foldersize
 ```
+
+### macOS 앱 번들
+
+Mach-O 실행 파일을 더블클릭하면 앱이 아니라 터미널이 열립니다. Finder 가 앱으로 인식하려면
+`Info.plist` 를 담은 `.app` 번들이 필요합니다. `make-app.sh` 가 릴리스 바이너리를
+`dist/FolderSize.app` 으로 묶어 줍니다:
+
+```bash
+./make-app.sh                 # 빌드 + 번들 생성
+./make-app.sh --no-build      # 이미 만든 target/release/foldersize 로 번들만 생성
+open dist/FolderSize.app
+```
+
+`dist/FolderSize.app` 를 `/Applications` 로 끌어다 놓으면 설치됩니다. 번들은 ad-hoc 서명이라
+다른 Mac 으로 내려받은 사본은 첫 실행 때 *시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기*
+가 필요합니다. 번들 실행 시 `config.json` 은
+`~/Library/Application Support/FolderSize/` 에 저장되고, 단독 바이너리는 예전처럼 바이너리
+옆에 저장됩니다.
+
+앱 아이콘은 번들의 `assets/FolderSize.icns` 가 담당합니다. 단독 바이너리에는 아이콘 리소스가
+없어 Dock 에 일반 실행 파일 아이콘이 뜨는데, 이때는 앱이 `assets/icon-256.png` 를 창 아이콘으로
+`eframe` 에 넘겨 시작 시 `NSApp` 에 적용되므로 `cargo run` 으로 실행해도 번들과 같은 아이콘이
+보입니다. `make-app.sh` 는 번들을 LaunchServices 에 다시 등록하므로 다시 빌드해도 Dock 이 예전
+기록에 머무르지 않습니다.
+
+Dock 에 예전 아이콘이 계속 보이면 앱을 종료하고 Dock 항목을 지운 뒤 `dist/FolderSize.app` 를
+다시 끌어다 놓으세요(`killall Dock` 로 Dock 을 재시작해도 됩니다).
 
 경로를 지정하지 않으면 홈 폴더에서 시작합니다. 실행 중에도 툴바의 **Choose folder…** 로
 폴더를 바꿀 수 있습니다.
@@ -124,6 +152,7 @@ cargo build --release
 | `src/ui.rs` | 용량 막대, 아이콘, 화살표, 말줄임 텍스트, 도넛 차트 그리기. |
 | `src/drives.rs` | 마운트된 볼륨과 여유 공간(`sysinfo` 사용). |
 | `src/theme.rs` | 색상 팔레트, egui 스타일, 시스템 CJK 폰트 로딩. |
+| `assets/make-icon.py` | 앱 아이콘을 그리고 macOS 번들용 `assets/FolderSize.icns` 를 만듭니다. |
 
 스캔은 백그라운드 스레드에서 수행하고 `mpsc` 채널로 UI 에 전달하므로, 용량이 큰 폴더에서도
 창이 멈추지 않습니다. 목록은 두 단계로 전달됩니다. 먼저 구조(이름과 종류)를 보여주고,
